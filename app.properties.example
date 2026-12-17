@@ -2,6 +2,7 @@ api.test-mode=true
 api.request.interval=30
 screen.classrooms.limit=21
 screen.header.text=Test Header Text
+screen.classrooms.exclusions=a,b,c
 
 soap.endpoint.url=https://localhost
 soap.username=aaa

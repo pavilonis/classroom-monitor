@@ -9,10 +9,12 @@ import lt.pavilonis.classroommonitor.ui.MainView;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -29,8 +31,11 @@ public class PeriodicalRunner {
    @Value("${api.request.interval}")
    private int updateDelay;
 
+   @Value("${screen.classrooms.exclusions:}")
+   private Set<String> exclusions;
+
    @Scheduled(fixedDelayString = "${api.request.interval}", timeUnit = TimeUnit.SECONDS, initialDelay = 1)
-   public void refreshView() {
+   public void refreshDoorsStatuses() {
       if (updateFinished == null) {
          // This "if" should never be true
          log.debug("Skipping update: busy");
@@ -56,7 +61,7 @@ public class PeriodicalRunner {
    }
 
    @Scheduled(cron = "${api.request.status-update.cron:-}")
-   public void requestDoorsStatusUpdate() {
+   public void forceDoorsStatusUpdate() {
       if (updateFinished == null) {
          // This "if" should never be true
          log.debug("Skipping update: busy");
@@ -80,15 +85,19 @@ public class PeriodicalRunner {
       }
    }
 
-
-
+   //TODO convert to JSON and compare objects states of closed vs opened door
+   // TODO try events web service
    private void displayDoors() {
       List<ClassroomOccupancy> doors = doorsService.fetchDoors();
       if (doors.isEmpty()) {
          throw new IllegalStateException("Empty doors response");
       }
 
-      Platform.runLater(() -> view.update(doors));
+      List<ClassroomOccupancy> filteredDoors = doors.stream()
+            .filter(door -> !isExcluded(door.getName()))
+            .toList();
+
+      Platform.runLater(() -> view.update(filteredDoors));
    }
 
    @Scheduled(fixedRate = 100)
@@ -102,5 +111,15 @@ public class PeriodicalRunner {
       int updateDelayMillis = updateDelay * 1_000;
       double progress = millisDiff / (double) updateDelayMillis;
       footer.updateProgress(progress, false);
+   }
+
+   private boolean isExcluded(String name) {
+      if (!StringUtils.hasText(name)) {
+         return true;
+      }
+
+      String lowerCaseName = name.toLowerCase();
+      return exclusions.stream()
+            .anyMatch(exclusion -> lowerCaseName.contains(exclusion.toLowerCase()));
    }
 }
