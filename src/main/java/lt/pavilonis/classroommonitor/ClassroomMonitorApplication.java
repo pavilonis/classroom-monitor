@@ -1,8 +1,7 @@
 package lt.pavilonis.classroommonitor;
 
-import org.springframework.boot.SpringApplication;
+import javafx.application.Application;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.PropertySource;
@@ -13,14 +12,11 @@ import java.util.Locale;
 
 @SpringBootApplication
 @EnableScheduling
-@PropertySource(value = {"file:${propertiesLocation:app.properties}"}, encoding = "UTF-8")
+@PropertySource(value = "file:${propertiesLocation:app.properties}", encoding = "UTF-8")
 public class ClassroomMonitorApplication {
 
-   public static ConfigurableApplicationContext CONTEXT;
-
    static void main(String[] args) {
-      CONTEXT = SpringApplication.run(ClassroomMonitorApplication.class, args);
-      JavaFxApp.launch(JavaFxApp.class);
+      Application.launch(JavaFxApp.class, args);
    }
 
    @Bean
@@ -32,19 +28,5 @@ public class ClassroomMonitorApplication {
       messages.setDefaultEncoding("UTF-8");
       messages.setDefaultLocale(Locale.forLanguageTag("lt"));
       return messages;
-   }
-
-   public static String getStringProperty(String name) {
-      return CONTEXT.getEnvironment()
-            .getProperty(name);
-   }
-
-   public static int getIntProperty(String name) {
-      String result = getStringProperty(name);
-      return Integer.parseInt(result);
-   }
-
-   public static <T> T getBean(Class<T> clazz) {
-      return CONTEXT.getBean(clazz);
    }
 }

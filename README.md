@@ -15,7 +15,7 @@ Intended for Raspberry Pi and similar small computers connected to a display.
 
 ### Compatibility
 
-The current Java 25 and JavaFX 27 build works on macOS; Raspberry Pi testing is still pending.
+The combined REST and SOAP version still needs testing on the customer displays and Raspberry Pi.
 The instructions below target 64-bit computers. For the earlier Raspberry Pi 1 and 2 deployment,
 see [Previously verified setup](#previously-verified-setup).
 
@@ -64,8 +64,36 @@ Place a copy of `app.properties.example` there and name it `app.properties`, unl
 ## Configure and run
 
 Start with `api.test-mode=TRUE` in `app.properties`.
-Set the service address, credentials, building, floors, header, and update interval for the school.
-Keep real credentials in the local configuration file. Set `api.test-mode=FALSE` when testing real classroom data.
+Test mode generates classroom data without contacting either service.
+Choose the data source and configure it before setting `api.test-mode=FALSE`:
+
+- `data.source=rest` (default): set `api.uri`, `api.levels`, `api.building`, and `api.auth.*`.
+- `data.source=soap`: set `soap.endpoint.url`, `soap.username`, and `soap.password`.
+
+Keep real credentials in the local configuration file.
+SOAP HTTPS connections require a trusted certificate matching the server name.
+For a private certificate authority, configure a Java truststore; hostname verification is enabled.
+
+Set `screen.header.text`, `screen.classrooms.limit` (default 24), and `poll.interval.seconds` for the display.
+Use whole seconds, such as `poll.interval.seconds=5` (the default), with a minimum of 1.
+The cells resize to fit the window. `screen.classrooms.exclusions` hides labels containing any listed fragment,
+ignoring letter case; leave it empty to show all labels.
+
+REST displays the service's occupancy time and sorts room numbers numerically.
+SOAP uses the first four characters of each door name as its label and sorts labels alphabetically.
+Its occupancy time starts when the application first observes an occupied door and resets after a restart.
+The optional `api.request.status-update.cron` setting requests device updates through SOAP; it is disabled by default.
+
+When upgrading an existing configuration:
+
+- REST remains the default. Add `data.source=soap` when upgrading the former `develop/lthome` installation.
+- `header.text` remains a fallback for `screen.header.text`; the former fixed `font.size.title` is no longer used.
+- Replace `api.request.interval` with `poll.interval.seconds`; the old property prevents startup.
+  Convert REST milliseconds to seconds (5000 becomes 5). SOAP values already used seconds (30 stays 30).
+- The previous SOAP hostname-verification bypass has been removed. Correct the certificate or server name if needed.
+
+The tags `pre-integration-rest` and `pre-integration-lthome` preserve both versions from before the merge.
+Keep the existing deployment and its configuration until the combined version has been tested on that display.
 
 Open a terminal on the display computer's desktop and run:
 
@@ -143,7 +171,7 @@ Build on the target platform: a Mac-built JAR cannot be deployed directly to a R
 After building on the target platform, copy the JAR to the display folder:
 
 ```bash
-cp target/classroom-monitor-1.6.jar "$HOME/classroom-monitor-display/classroom-monitor.jar"
+cp target/classroom-monitor-1.8.jar "$HOME/classroom-monitor-display/classroom-monitor.jar"
 ```
 
 ### Run during development

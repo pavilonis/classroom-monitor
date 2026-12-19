@@ -1,169 +1,152 @@
 package lt.pavilonis.classroommonitor.ui;
 
-import javafx.application.Platform;
-import javafx.collections.ObservableList;
-import javafx.geometry.Insets;
-import javafx.scene.Node;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.StackPane;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.Text;
-import lt.pavilonis.classroommonitor.ClassroomMonitorApplication;
-import lt.pavilonis.classroommonitor.service.ClassroomOccupancy;
-import lt.pavilonis.classroommonitor.service.PeriodicalRunner;
-import lt.pavilonis.classroommonitor.service.WebServiceClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import javafx.collections.ObservableList;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.layout.Background;
+import javafx.scene.layout.BackgroundFill;
+import javafx.scene.layout.Border;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.BorderStroke;
+import javafx.scene.layout.BorderStrokeStyle;
+import javafx.scene.layout.BorderWidths;
+import javafx.scene.layout.CornerRadii;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import lt.pavilonis.classroommonitor.dto.ClassroomOccupancy;
+import lt.pavilonis.classroommonitor.service.GridComposerService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSource;
+import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.stream.Stream;
 
-import static java.util.stream.Collectors.toList;
+import static lt.pavilonis.classroommonitor.util.LabelUtils.createLabel;
 
+@Component
 public final class MainView extends BorderPane {
 
-   static final String FONT = "SansSerif";
-   static final int FONT_SIZE_SMALL = 56;
-   private static final Logger LOGGER = LoggerFactory.getLogger(MainView.class);
+   private static final Logger log = LoggerFactory.getLogger(MainView.class);
+
+   private static final double CONTENT_TO_PADDING_RATIO = 0.9;
+   private static final double GAP_TO_NODE_WIDTH_RATIO = GridComposerService.GAP_RATIO;
+   private static final double FONT_TO_NODE_WIDTH_RATIO = 0.35;
+   private static final double FONT_SMALL_TO_NODE_WIDTH_RATIO = 0.25;
+   private static final Color RED = Color.web("rgba(255, 0, 0, .66)", 1);
+   private static final Color GREEN = Color.web("rgba(0, 255, 0, .66)", 1);
    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
-   private static final String STYLE_BASE = "-fx-border-color: black; -fx-border-width:4px;" +
-         " -fx-border-radius: 30px; -fx-background-radius: 30px; ";
-   private static final String STYLE_RED = "-fx-background-color: rgba(255, 0, 0, .66)";
-   private static final String STYLE_GREEN = "-fx-background-color: rgba(0, 255, 0, .66)";
-   public static final int GRID_SIZE = 24;
-   private static final int GRID_COLUMNS = 8;
-   private final List<ClassroomNode> nodes = initEmptyNodes();
-   private final WebServiceClient wsClient;
-   private final MessageSource messages;
-   private boolean busy;
 
-   public MainView() {
-      this.wsClient = ClassroomMonitorApplication.getBean(WebServiceClient.class);
-      this.messages = ClassroomMonitorApplication.getBean(MessageSource.class);
+   private final String messageOccupied;
+   private final String messageFree;
+   private final int classroomLimit;
+   private final StackPane content = new StackPane();
+   private List<ClassroomOccupancy> displayItems = List.of();
 
-      setCenter(createGrid(nodes));
-      setPadding(new Insets(36, 20, 20, 20));
-      setTop(new Header(ClassroomMonitorApplication.getStringProperty("header.text"), ClassroomMonitorApplication.getIntProperty("font.size.title")));
+   public MainView(MessageSource messages, Footer footer, Header header,
+                   @Value("${screen.classrooms.limit:24}") int classroomLimit) {
 
-      var footer = new Footer();
+      if (classroomLimit < 1) {
+         throw new IllegalArgumentException("screen.classrooms.limit must be positive");
+      }
+      this.classroomLimit = classroomLimit;
+      this.messageOccupied = messages.getMessage("MainView.occupied", null, null);
+      this.messageFree = messages.getMessage("MainView.free", null, null);
+
+      setTop(header);
       setBottom(footer);
-
-      PeriodicalRunner runner = ClassroomMonitorApplication.getBean(PeriodicalRunner.class);
-      runner.setUpdateTask(this::performUpdate);
-      runner.setProgressConsumer(footer::updateProgressValue);
+      content.setMinSize(0, 0);
+      setCenter(content);
+      content.widthProperty().addListener((observable, oldValue, newValue) -> render());
+      content.heightProperty().addListener((observable, oldValue, newValue) -> render());
    }
 
-   private void performUpdate() {
-      if (busy) {
-         LOGGER.debug("Skipping update: busy");
+   public void update(List<ClassroomOccupancy> items) {
+
+      displayItems = items.stream()
+            .limit(classroomLimit)
+            .toList();
+
+      if (displayItems.size() < items.size()) {
+         log.warn("Displaying only {}/{} classes because of configured limit", displayItems.size(), items.size());
+      }
+
+      render();
+   }
+
+   private void render() {
+      double width = content.getWidth() * CONTENT_TO_PADDING_RATIO;
+      double height = content.getHeight() * CONTENT_TO_PADDING_RATIO;
+      if (displayItems.isEmpty() || width <= 0 || height <= 0) {
+         content.getChildren().clear();
          return;
       }
-      busy = true;
-      clearWarnings();
-      try {
-         requestUpdate();
-      } finally {
-         busy = false;
-         ((Footer) getBottom()).updateProgressValue(0);
+      List<List<Integer>> gridModel = GridComposerService.createGrid(width, height, displayItems.size());
+      int longestRowSize = gridModel.stream().mapToInt(List::size).max().orElse(1);
+
+      int itemIndex = 0;
+
+      double nodeWidth = Math.min(
+            width / (longestRowSize + (longestRowSize - 1) * GAP_TO_NODE_WIDTH_RATIO),
+            height / (gridModel.size() + (gridModel.size() - 1) * GAP_TO_NODE_WIDTH_RATIO));
+
+      GridPane grid = new GridPane();
+      double gap = nodeWidth * GAP_TO_NODE_WIDTH_RATIO;
+      grid.setHgap(gap);
+      grid.setVgap(gap);
+      grid.setAlignment(Pos.CENTER);
+
+      for (int rowIndex = 0; rowIndex < gridModel.size(); rowIndex++) {
+         List<Integer> row = gridModel.get(rowIndex);
+
+         for (int columnIndex = 0; columnIndex < row.size(); columnIndex++) {
+            ClassroomOccupancy classroomOccupancy = displayItems.get(itemIndex++);
+            ClassroomNode node = createNode(classroomOccupancy, nodeWidth);
+            grid.add(node, columnIndex, rowIndex);
+         }
       }
+
+      content.getChildren().setAll(grid);
    }
 
-   private void requestUpdate() {
-      Consumer<ClassroomOccupancy[]> successConsumer = response -> {
-         List<ClassroomOccupancy> items = Stream.of(response)
-               .sorted(Comparator.comparingInt(ClassroomOccupancy::getClassroomNumber))
-               .collect(toList());
-         regularUpdate(items);
-      };
-
-      wsClient.load(successConsumer, this::displayWarning);
-   }
-
-   private void regularUpdate(List<ClassroomOccupancy> items) {
-      for (int i = 0; i < GRID_SIZE; i++) {
-         ClassroomNode node = nodes.get(i);
-         ClassroomOccupancy item = i < items.size() ? items.get(i) : null;
-
-         updateNode(node, item);
-      }
-   }
-
-   private void updateNode(ClassroomNode boxNode, ClassroomOccupancy classroom) {
+   private ClassroomNode createNode(ClassroomOccupancy classroom, double nodeWidth) {
+      ClassroomNode boxNode = new ClassroomNode(nodeWidth);
       ObservableList<Node> contents = boxNode.getChildren();
       contents.clear();
 
-      if (classroom == null) {
-         boxNode.setStyle("-fx-background-color: #fafafa");
+      double fontSize = nodeWidth * FONT_TO_NODE_WIDTH_RATIO;
+      double fontSizeSmall = nodeWidth * FONT_SMALL_TO_NODE_WIDTH_RATIO;
+
+      Node labelClassroomNumber = createLabel(classroom.getName(), fontSize);
+      var radius = new CornerRadii(nodeWidth * 0.13);
+      var stroke = new BorderStroke(Color.BLACK, BorderStrokeStyle.SOLID, radius, new BorderWidths(nodeWidth * 0.018));
+      boxNode.setBorder(new Border(stroke));
+
+      if (classroom.isOccupied()) {
+         boxNode.setBackground(new Background(new BackgroundFill(RED, radius, null)));
+
+         LocalDateTime occupancyPeriodStart = classroom.getDateTime();
+         String time = occupancyPeriodStart == null ? "" : TIME_FORMAT.format(occupancyPeriodStart);
+
+         Node labelTime = createLabel(time, fontSizeSmall);
+         Node labelState = createLabel(messageOccupied, fontSizeSmall);
+
+         contents.addAll(labelTime, labelClassroomNumber, labelState);
 
       } else {
-         Node labelClassroomNumber = createLabel(formatString(classroom), ClassroomMonitorApplication.getIntProperty("font.size.title"));
+         boxNode.setBackground(new Background(new BackgroundFill(GREEN, radius, null)));
 
-         if (classroom.isOccupied()) {
-            boxNode.setStyle(STYLE_BASE + STYLE_RED);
-
-            LocalDateTime occupancyPeriodStart = classroom.getDateTime();
-            String time = TIME_FORMAT.format(occupancyPeriodStart);
-
-            Node labelTime = createLabel(time, FONT_SIZE_SMALL);
-            Node labelState = createLabel(messages.getMessage("MainView.occupied", null, null), FONT_SIZE_SMALL);
-
-            contents.addAll(labelTime, labelClassroomNumber, labelState);
-
-         } else {
-            boxNode.setStyle(STYLE_BASE + STYLE_GREEN);
-
-            Node labelState = createLabel(messages.getMessage("MainView.free", null, null), FONT_SIZE_SMALL);
-            contents.addAll(createLabel("", FONT_SIZE_SMALL), labelClassroomNumber, labelState);
-         }
+         Node labelState = createLabel(messageFree, fontSizeSmall);
+         contents.addAll(createLabel("", fontSizeSmall), labelClassroomNumber, labelState);
       }
-   }
 
-   private String formatString(ClassroomOccupancy classroom) {
-      int number = classroom.getClassroomNumber();
-      return number < 100
-            ? "0" + number
-            : String.valueOf(number);
-   }
-
-   private List<ClassroomNode> initEmptyNodes() {
-      ArrayList<ClassroomNode> result = new ArrayList<>(GRID_SIZE);
-      for (int i = 0; i < GRID_SIZE; i++) {
-         result.add(new ClassroomNode());
-      }
-      return result;
-   }
-
-   private Node createGrid(List<? extends Node> nodes) {
-      GridPane grid = new GridPane();
-      grid.setHgap(18);
-      grid.setVgap(18);
-//      grid.setGridLinesVisible(true);
-//      grid.setPadding(new Insets(20, 20, 20, 20));
-
-      for (int i = 0; i < GRID_SIZE; i++) {
-         int row = i / GRID_COLUMNS;
-         int column = i - row * GRID_COLUMNS;
-
-         Node node = nodes.get(i);
-         grid.add(node, column, row);
-      }
-      return grid;
-   }
-
-   static Node createLabel(String text, int size) {
-      Text textNode = new Text(text);
-      textNode.setFont(Font.font(FONT, FontWeight.NORMAL, size));
-      return textNode;
+      return boxNode;
    }
 
    public void displayWarning(Exception exception) {
@@ -186,11 +169,14 @@ public final class MainView extends BorderPane {
    }
 
    public void clearWarnings() {
-      Platform.runLater(() -> getElements().removeIf(child -> child instanceof WarningBox));
+      List<Node> elements = getElements();
+      if (!elements.isEmpty()) {
+         elements.removeIf(child -> child instanceof WarningBox);
+      }
    }
 
    private List<Node> getElements() {
       StackPane rootPane = (StackPane) getParent();
-      return rootPane.getChildren();
+      return rootPane == null ? List.of() : rootPane.getChildren();
    }
 }

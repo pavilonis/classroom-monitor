@@ -1,9 +1,25 @@
-api.auth.username=admin
-api.auth.password=admin
+# Use rest for the school service, or soap for the door service.
+data.source=rest
+# Test mode uses generated data and does not connect to either service.
+api.test-mode=true
+
+# Poll interval in whole seconds; minimum 1.
+poll.interval.seconds=5
+screen.header.text=Test Header Text
+screen.classrooms.limit=24
+# Comma-separated label fragments to hide; leave empty to show all.
+screen.classrooms.exclusions=
+
+# REST settings (only required when data.source=rest and test mode is false).
 api.uri=http://localhost:8080
 api.levels=1
 api.building=SCHOOL
-api.test-mode=TRUE
-api.request.interval=5000
-font.size.title=94
-header.text=Test Header Text
+api.auth.username=admin
+api.auth.password=admin
+
+# SOAP settings (only required when data.source=soap and test mode is false).
+soap.endpoint.url=https://localhost
+soap.username=example-user
+soap.password=example-password
+# Optional SOAP device refresh schedule; disabled by default.
+# api.request.status-update.cron=0 0 3 * * ?

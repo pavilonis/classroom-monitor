@@ -12,11 +12,12 @@
 
    <groupId>lt.pavilonis</groupId>
    <artifactId>classroom-monitor</artifactId>
-   <version>1.6</version>
+   <version>1.8</version>
 
    <properties>
       <java.version>25</java.version>
       <javafx.version>27.0.1.1</javafx.version>
+      <cxf.version>4.2.5</cxf.version>
    </properties>
 
    <dependencies>
@@ -33,6 +34,16 @@
          <groupId>org.springframework.boot</groupId>
          <artifactId>spring-boot-starter-test</artifactId>
          <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.cxf</groupId>
+         <artifactId>cxf-rt-frontend-jaxws</artifactId>
+         <version>${cxf.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.cxf</groupId>
+         <artifactId>cxf-rt-transports-http</artifactId>
+         <version>${cxf.version}</version>
       </dependency>
    </dependencies>
 

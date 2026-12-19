@@ -1,61 +1,106 @@
 package lt.pavilonis.classroommonitor.service;
 
+import javafx.application.Platform;
+import lt.pavilonis.classroommonitor.dto.ClassroomOccupancy;
+import lt.pavilonis.classroommonitor.ui.Footer;
+import lt.pavilonis.classroommonitor.ui.MainView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.util.function.DoubleConsumer;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class PeriodicalRunner {
 
    private static final Logger LOGGER = LoggerFactory.getLogger(PeriodicalRunner.class);
-   private static final int INTERVAL_MIN = 1000;
-   private static final int COUNTER_STEP = 50;
-   private final int offsetPositive;
-   private final int offsetNegative;
-   private final int updateInterval;
-   private int counter;
-   private Runnable updateTask;
-   private DoubleConsumer progressConsumer;
+   private final DoorsService doorsService;
+   private final MainView view;
+   private final Footer footer;
+   private final Duration pollInterval;
+   private final Set<String> exclusions;
+   private final AtomicBoolean busy = new AtomicBoolean();
+   private volatile boolean started;
+   private volatile Instant updateFinished = Instant.now();
 
-   public PeriodicalRunner(@Value("${api.request.interval}") int updateInterval) {
-      this.updateInterval = updateInterval;
-      if (updateInterval < INTERVAL_MIN) {
-         LOGGER.error("Update interval is too small. Should be more than {}", INTERVAL_MIN);
-         throw new IllegalArgumentException("Update interval is too small");
-      }
-
-      this.offsetPositive = updateInterval + COUNTER_STEP * 2;
-      this.offsetNegative = updateInterval - COUNTER_STEP * 2;
+   public PeriodicalRunner(DoorsService doorsService, MainView view, Footer footer, Duration pollInterval,
+                           @Value("${screen.classrooms.exclusions:}") Set<String> exclusions) {
+      this.doorsService = doorsService;
+      this.view = view;
+      this.footer = footer;
+      this.pollInterval = pollInterval;
+      this.exclusions = exclusions;
    }
 
-   @Scheduled(fixedRate = COUNTER_STEP)
-   public void count() {
+   public void start() {
+      started = true;
+   }
 
-      if (progressConsumer == null || updateTask == null) {
+   @Scheduled(fixedDelayString = "#{@pollInterval.toMillis()}", initialDelay = 1000)
+   public void refreshDoorsStatuses() {
+      if (!started || !busy.compareAndSet(false, true)) {
          return;
       }
-
-      counter += COUNTER_STEP;
-
-      if (counter > offsetNegative && counter < offsetPositive) {
-         updateTask.run();
-         counter = 0;
-
-      } else {
-         double progress = counter / (double) updateInterval;
-         progressConsumer.accept(progress);
+      Platform.runLater(() -> {
+         view.clearWarnings();
+         footer.updateProgress(0.15, true);
+      });
+      try {
+         List<ClassroomOccupancy> doors = doorsService.fetchDoors();
+         if (doors.isEmpty()) {
+            throw new IllegalStateException("Empty doors response");
+         }
+         List<ClassroomOccupancy> filtered = doors.stream()
+               .filter(door -> !isExcluded(door.getName()))
+               .toList();
+         Platform.runLater(() -> view.update(filtered));
+         LOGGER.info("Request completed [entries={}]", filtered.size());
+      } catch (Exception exception) {
+         LOGGER.error("Could not refresh classrooms", exception);
+         Platform.runLater(() -> view.displayWarning(exception));
+      } finally {
+         updateFinished = Instant.now();
+         busy.set(false);
       }
    }
 
-   public void setUpdateTask(Runnable task) {
-      this.updateTask = task;
+   @Scheduled(cron = "${api.request.status-update.cron:-}")
+   public void forceDoorsStatusUpdate() {
+      if (!started || !(doorsService instanceof DoorStatusUpdater updater) || !busy.compareAndSet(false, true)) {
+         return;
+      }
+      try {
+         updater.updateStatuses(progress -> Platform.runLater(() -> footer.updateProgress(progress, true)));
+      } catch (Exception exception) {
+         LOGGER.error("Could not update door statuses", exception);
+         Platform.runLater(() -> view.displayWarning(exception));
+      } finally {
+         updateFinished = Instant.now();
+         busy.set(false);
+      }
    }
 
-   public void setProgressConsumer(DoubleConsumer progressConsumer) {
-      this.progressConsumer = progressConsumer;
+   @Scheduled(fixedRate = 100)
+   public void updatePauseProgress() {
+      if (started && !busy.get()) {
+         double progress = Duration.between(updateFinished, Instant.now()).toMillis() / (double) pollInterval.toMillis();
+         Platform.runLater(() -> footer.updateProgress(Math.min(1, progress), false));
+      }
+   }
+
+   private boolean isExcluded(String name) {
+      if (name == null || name.isBlank()) {
+         return true;
+      }
+      String lowerCaseName = name.toLowerCase(Locale.ROOT);
+      return exclusions.stream().filter(exclusion -> !exclusion.isBlank())
+            .anyMatch(exclusion -> lowerCaseName.contains(exclusion.trim().toLowerCase(Locale.ROOT)));
    }
 }

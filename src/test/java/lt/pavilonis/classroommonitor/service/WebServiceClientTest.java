@@ -44,16 +44,31 @@ class WebServiceClientTest {
                   [{"dateTime":"2026-12-19T10:15:30","occupied":true,"classroomNumber":101,"extraField":"ignored"}]
                   """, MediaType.APPLICATION_JSON));
 
-      ClassroomOccupancy[] result = rest.get()
+      RestClassroomOccupancy[] result = rest.get()
             .uri("http://localhost/classrooms")
             .retrieve()
-            .body(ClassroomOccupancy[].class);
+            .body(RestClassroomOccupancy[].class);
 
       assertThat(result).singleElement().satisfies(classroom -> {
          assertThat(classroom.getClassroomNumber()).isEqualTo(101);
          assertThat(classroom.isOccupied()).isTrue();
          assertThat(classroom.getDateTime()).isEqualTo(LocalDateTime.of(2026, 12, 19, 10, 15, 30));
       });
+      server.verify();
+   }
+
+   @Test
+   void mapsRestResponseToDisplayLabelsAndPreservesNumericOrder() {
+      server.expect(requestTo("http://localhost/classrooms?levels=1&levels=2&building=SCHOOL"))
+            .andRespond(withSuccess("""
+                  [{"dateTime":"2026-12-19T10:15:30","occupied":true,"classroomNumber":101},
+                   {"dateTime":null,"occupied":false,"classroomNumber":25},
+                   {"dateTime":null,"occupied":false,"classroomNumber":1000}]
+                  """, MediaType.APPLICATION_JSON));
+      var client = new WebServiceClient("http://localhost/classrooms", new String[]{"1", "2"}, "SCHOOL", rest);
+
+      assertThat(client.fetchDoors()).extracting(lt.pavilonis.classroommonitor.dto.ClassroomOccupancy::getName)
+            .containsExactly("025", "101", "1000");
       server.verify();
    }
 
@@ -67,7 +82,7 @@ class WebServiceClientTest {
             .isThrownBy(() -> rest.get()
                   .uri("http://localhost/classrooms")
                   .retrieve()
-                  .body(ClassroomOccupancy[].class))
+                  .body(RestClassroomOccupancy[].class))
             .satisfies(exception -> assertThat(exception.getStatusCode()).isEqualTo(status));
       server.verify();
    }
