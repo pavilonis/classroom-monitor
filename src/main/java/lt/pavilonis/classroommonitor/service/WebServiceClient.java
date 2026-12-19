@@ -5,21 +5,19 @@ import javafx.concurrent.Task;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpStatusCodeException;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
-import java.util.Collections;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import static java.time.LocalDateTime.now;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 @Service
@@ -30,7 +28,7 @@ public class WebServiceClient {
    private final Set<String> levels;
    private final String building;
    private final boolean testMode;
-   private final RestTemplate restTemplate;
+   private final RestClient restClient;
 
    public WebServiceClient(@Value("${api.uri}") String uri,
                            @Value("${api.levels}") String[] levels,
@@ -42,15 +40,15 @@ public class WebServiceClient {
       this.levels = Set.of(levels);
       this.building = building;
       this.testMode = testMode;
-      this.restTemplate = createRestTemplate(username, password);
+      this.restClient = createRestClientBuilder(username, password).build();
    }
 
    public void load(Consumer<ClassroomOccupancy[]> successConsumer, Consumer<Exception> exceptionConsumer) {
       runInBackground(() -> {
-         var start = now();
+         final LocalDateTime start = LocalDateTime.now();
 
          try {
-            ClassroomOccupancy[] response = testMode
+            final ClassroomOccupancy[] response = testMode
                   ? new TestDataProvider().load()
                   : request(uri);
 
@@ -72,7 +70,10 @@ public class WebServiceClient {
             .toUri();
 
       LOGGER.info("Making request [uri={}]", requestUri);
-      ResponseEntity<ClassroomOccupancy[]> response = restTemplate.getForEntity(requestUri, ClassroomOccupancy[].class);
+      ResponseEntity<ClassroomOccupancy[]> response = restClient.get()
+            .uri(requestUri)
+            .retrieve()
+            .toEntity(ClassroomOccupancy[].class);
 
       if (response.getStatusCode().is2xxSuccessful()) {
          return response.getBody();
@@ -82,16 +83,14 @@ public class WebServiceClient {
       };
    }
 
-   public RestTemplate createRestTemplate(String username, String password) {
-      var rest = new RestTemplate();
-      rest.setMessageConverters(List.of(new MappingJackson2HttpMessageConverter()));
-      rest.setInterceptors(List.of((request, body, execution) -> {
-         HttpHeaders headers = request.getHeaders();
-         headers.setBasicAuth(username, password);
-         headers.setAccept(Collections.singletonList(APPLICATION_JSON));
-         return execution.execute(request, body);
-      }));
-      return rest;
+   static RestClient.Builder createRestClientBuilder(String username, String password) {
+      return RestClient.builder()
+            .configureMessageConverters(converters -> converters.disableDefaults()
+                  .withJsonConverter(new JacksonJsonHttpMessageConverter()))
+            .defaultHeaders(headers -> {
+               headers.setBasicAuth(username, password);
+               headers.setAccept(List.of(APPLICATION_JSON));
+            });
    }
 
    private void runInBackground(Runnable action) {

@@ -14,12 +14,12 @@ import java.util.Locale;
 @SpringBootApplication
 @EnableScheduling
 @PropertySource(value = {"file:${propertiesLocation:app.properties}"}, encoding = "UTF-8")
-public class Spring {
+public class ClassroomMonitorApplication {
 
    public static ConfigurableApplicationContext CONTEXT;
 
-   public static void main(String[] args) {
-      CONTEXT = SpringApplication.run(Spring.class, args);
+   static void main(String[] args) {
+      CONTEXT = SpringApplication.run(ClassroomMonitorApplication.class, args);
       JavaFxApp.launch(JavaFxApp.class);
    }
 
@@ -30,7 +30,7 @@ public class Spring {
       messages.setBasename("classpath:lang/messages");
       messages.setCacheSeconds(0);
       messages.setDefaultEncoding("UTF-8");
-      messages.setDefaultLocale(new Locale("lt"));
+      messages.setDefaultLocale(Locale.forLanguageTag("lt"));
       return messages;
    }
 

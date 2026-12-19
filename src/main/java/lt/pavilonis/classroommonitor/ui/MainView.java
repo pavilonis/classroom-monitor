@@ -10,7 +10,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
-import lt.pavilonis.classroommonitor.Spring;
+import lt.pavilonis.classroommonitor.ClassroomMonitorApplication;
 import lt.pavilonis.classroommonitor.service.ClassroomOccupancy;
 import lt.pavilonis.classroommonitor.service.PeriodicalRunner;
 import lt.pavilonis.classroommonitor.service.WebServiceClient;
@@ -48,17 +48,17 @@ public final class MainView extends BorderPane {
    private boolean busy;
 
    public MainView() {
-      this.wsClient = Spring.getBean(WebServiceClient.class);
-      this.messages = Spring.getBean(MessageSource.class);
+      this.wsClient = ClassroomMonitorApplication.getBean(WebServiceClient.class);
+      this.messages = ClassroomMonitorApplication.getBean(MessageSource.class);
 
       setCenter(createGrid(nodes));
       setPadding(new Insets(36, 20, 20, 20));
-      setTop(new Header(Spring.getStringProperty("header.text"), Spring.getIntProperty("font.size.title")));
+      setTop(new Header(ClassroomMonitorApplication.getStringProperty("header.text"), ClassroomMonitorApplication.getIntProperty("font.size.title")));
 
       var footer = new Footer();
       setBottom(footer);
 
-      PeriodicalRunner runner = Spring.getBean(PeriodicalRunner.class);
+      PeriodicalRunner runner = ClassroomMonitorApplication.getBean(PeriodicalRunner.class);
       runner.setUpdateTask(this::performUpdate);
       runner.setProgressConsumer(footer::updateProgressValue);
    }
@@ -106,7 +106,7 @@ public final class MainView extends BorderPane {
          boxNode.setStyle("-fx-background-color: #fafafa");
 
       } else {
-         Node labelClassroomNumber = createLabel(formatString(classroom), Spring.getIntProperty("font.size.title"));
+         Node labelClassroomNumber = createLabel(formatString(classroom), ClassroomMonitorApplication.getIntProperty("font.size.title"));
 
          if (classroom.isOccupied()) {
             boxNode.setStyle(STYLE_BASE + STYLE_RED);

@@ -5,7 +5,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import lt.pavilonis.classroommonitor.Spring;
+import lt.pavilonis.classroommonitor.ClassroomMonitorApplication;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.MessageSource;
 
@@ -30,11 +30,15 @@ final class Footer extends HBox {
    }
 
    private Label createVersionLabel() {
-      BuildProperties buildProperties = Spring.getBean(BuildProperties.class);
-      MessageSource messages = Spring.getBean(MessageSource.class);
+      BuildProperties buildProperties = ClassroomMonitorApplication.CONTEXT.getBeanProvider(BuildProperties.class).getIfAvailable();
+      MessageSource messages = ClassroomMonitorApplication.getBean(MessageSource.class);
 
-      Object[] messageParams =
-            {buildProperties.getVersion(), LocalDate.ofInstant(buildProperties.getTime(), ZoneId.systemDefault())};
+      if (buildProperties == null || buildProperties.getVersion() == null || buildProperties.getTime() == null) {
+         return new Label(messages.getMessage("Footer.development", null, null));
+      }
+
+      LocalDate buildDate = LocalDate.ofInstant(buildProperties.getTime(), ZoneId.systemDefault());
+      Object[] messageParams = {buildProperties.getVersion(), buildDate};
 
       String version = messages.getMessage("Footer.version", messageParams, null);
       return new Label(version);

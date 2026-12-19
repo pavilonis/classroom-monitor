@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 
 public final class JavaFxApp extends Application {
 
-   private static final Logger LOGGER = LoggerFactory.getLogger(Spring.class);
+   private static final Logger LOGGER = LoggerFactory.getLogger(JavaFxApp.class);
 
    @Override
    public void start(Stage stage) {
